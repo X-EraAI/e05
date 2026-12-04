@@ -2,7 +2,6 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from transformers import AutoTokenizer
 import html
 import string
 try:
@@ -303,6 +302,7 @@ class HuggingfaceTokenizer:
         self.clean = clean
 
         # init tokenizer
+        from transformers import AutoTokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(name, **kwargs)
         self.vocab_size = self.tokenizer.vocab_size
 

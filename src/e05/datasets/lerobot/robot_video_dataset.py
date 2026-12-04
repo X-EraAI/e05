@@ -79,7 +79,15 @@ class RobotVideoDataset(torch.utils.data.Dataset):
         reconstruction_target: str = "future",
         vggt_official_augmentation=None,
         libero_image_convention="legacy",
+        action_horizon: int | None = None,
     ):
+        if action_horizon is not None and (
+            isinstance(action_horizon, bool)
+            or not isinstance(action_horizon, int)
+            or not 1 <= action_horizon <= num_frames - 1
+        ):
+            raise ValueError("action_horizon must be an integer in [1, num_frames - 1].")
+        self.action_horizon = action_horizon
         if reconstruction_cache_root is not None and reconstruction_cache_roots is not None:
             raise ValueError("Specify only one of reconstruction_cache_root/reconstruction_cache_roots.")
         if reconstruction_cache_roots is not None:
@@ -301,7 +309,9 @@ class RobotVideoDataset(torch.utils.data.Dataset):
                 logger.info(f"Using dataset stats: {pretrained_norm_stats}")
                 if PartialState().is_main_process:
                     work_dir = misc.get_work_dir()
-                    save_dataset_stats_to_json(dataset_stats, os.path.join(work_dir, "dataset_stats.json"))
+                    stats_path = Path(work_dir) / "dataset_stats.json"
+                    if Path(pretrained_norm_stats).resolve() != stats_path.resolve():
+                        save_dataset_stats_to_json(dataset_stats, stats_path)
 
             processor.set_normalizer_from_stats(dataset_stats)
             self.lerobot_dataset.set_processor(processor)
@@ -601,6 +611,9 @@ class RobotVideoDataset(torch.utils.data.Dataset):
             "action_is_pad": sample["action_is_pad"],
             "proprio_is_pad": sample["proprio_is_pad"],
         }
+        if self.action_horizon is not None:
+            for key in ("action", "action_is_pad", "proprio", "proprio_is_pad"):
+                data[key] = data[key][: self.action_horizon]
         return data
 
     @staticmethod

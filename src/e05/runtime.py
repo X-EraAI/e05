@@ -186,11 +186,155 @@ def _create_action_vggt_language_recon_model(
 
 
 def create_e05(**kwargs):
-    """Build e05 with the original 109k-compatible architecture and parameter names."""
+    """Build single-backbone e05 (K=1) with 109k-compatible parameter names."""
     from .checkpoint_compat import normalize_metadata
     if "projection_mode" in kwargs:
         kwargs["projection_mode"] = normalize_metadata(kwargs["projection_mode"])
     return _create_action_vggt_language_recon_model(**kwargs)
+
+
+def create_e05_mog(
+    *,
+    vggt_weights_path: str,
+    aggregator_checkpoint_path: str | None = None,
+    vggt_head_checkpoint_path: str | None = None,
+    layer_pairs,
+    projection_mode: str,
+    projection_sharing: str = "independent",
+    action_dit_config,
+    action_scheduler,
+    action_dit_pretrained_path: str | None = None,
+    skip_action_dit_load_from_pretrain: bool = False,
+    skip_vggt_load_from_pretrain: bool = False,
+    proprio_dim: int | None = None,
+    mot_checkpoint_mixed_attn: bool = True,
+    vggt_width: int = 1024,
+    vggt_num_heads: int = 16,
+    vggt_camera_keys=(),
+    model_dtype: torch.dtype = torch.bfloat16,
+    device: str = "cuda",
+    train_vggt: bool = True,
+    vggt_fp32_storage_bf16_compute: bool = False,
+    time_route_boundary: float = 0.8333333333333334,
+    low_noise_use_language_condition: bool = True,
+    high_noise_use_language_condition: bool = True,
+    reconstruction_loss_config=None,
+    lambda_vggt_recon: float = 0.01,
+    share_patch_embedding: bool = False,
+    share_camera_register_tokens: bool = False,
+    share_geometry_heads: bool = False,
+    share_bridge: bool = False,
+    checkpoint_sharing_policy: str = "strict",
+    high_noise_reconstruction_target: str = "future",
+    low_noise_reconstruction_target: str = "future",
+    checkpoint_target_policy: str = "strict",
+    checkpoint_language_policy: str = "strict",
+    balance_route_action_weights: bool = False,
+    pretrained_checkpoint_path: str | None = None,
+    load_text_encoder: bool = False,
+    **_deployment_options,
+):
+    """Build dual-backbone (K=2) Mixture-of-Geometry E0.5 model."""
+    from .checkpoint_compat import normalize_metadata
+
+    if not low_noise_use_language_condition:
+        raise ValueError("E05MoG requires language conditioning on the low route.")
+    if reconstruction_loss_config is None:
+        raise ValueError("E05MoG requires reconstruction_loss_config.")
+    _ = load_text_encoder
+    generic_skip_dit = _deployment_options.pop("skip_dit_load_from_pretrain", None)
+    if generic_skip_dit is not None:
+        skip_action_dit_load_from_pretrain = bool(generic_skip_dit)
+    if pretrained_checkpoint_path:
+        if not Path(pretrained_checkpoint_path).is_file():
+            raise FileNotFoundError(
+                f"Pretrained checkpoint not found: {pretrained_checkpoint_path}"
+            )
+        skip_action_dit_load_from_pretrain = True
+        skip_vggt_load_from_pretrain = True
+
+    from .models.wan22.action_dit import ActionDiT
+    from .models.wan22.e05_mog import E05MoG
+    from .models.wan22.mot import MoT
+    from .models.wan22.vggt_bridge import VGGTSharedAttentionBridge
+    from .models.wan22.vggt_mog_backbone import build_vggt_mog_backbone
+
+    if isinstance(action_dit_config, DictConfig):
+        action_dit_config = OmegaConf.to_container(action_dit_config, resolve=True)
+    if isinstance(action_scheduler, DictConfig):
+        action_scheduler = OmegaConf.to_container(action_scheduler, resolve=True)
+    if not isinstance(action_dit_config, dict) or not isinstance(action_scheduler, dict):
+        raise ValueError("action_dit_config and action_scheduler must resolve to dicts.")
+
+    projection_mode = normalize_metadata(str(projection_mode))
+    pairs = [tuple(int(value) for value in pair) for pair in layer_pairs]
+    action = ActionDiT.from_pretrained(
+        action_dit_config=action_dit_config,
+        action_dit_pretrained_path=action_dit_pretrained_path,
+        skip_dit_load_from_pretrain=bool(skip_action_dit_load_from_pretrain),
+        device=device,
+        torch_dtype=model_dtype,
+    )
+    bridge = VGGTSharedAttentionBridge(
+        e05_width=int(action.num_heads * action.attn_head_dim),
+        vggt_width=int(vggt_width),
+        e05_num_heads=int(action.num_heads),
+        vggt_num_heads=int(vggt_num_heads),
+        vggt_num_layers=24,
+        e05_num_layers=len(action.blocks),
+        layer_pairs=pairs,
+        target_experts=("action",),
+        projection_mode=str(projection_mode),
+        projection_sharing=str(projection_sharing),
+        detach_vggt_memory=not bool(train_vggt),
+    ).to(device=device, dtype=model_dtype)
+    mot = MoT(
+        mixtures={"action": action},
+        mot_checkpoint_mixed_attn=bool(mot_checkpoint_mixed_attn),
+        vggt_bridge=bridge,
+    )
+    backbone = build_vggt_mog_backbone(
+        weights_path=vggt_weights_path,
+        aggregator_checkpoint_path=aggregator_checkpoint_path,
+        head_checkpoint_path=vggt_head_checkpoint_path,
+        callback_layer_indices=tuple(pair[0] for pair in pairs),
+        input_camera_keys=tuple(str(key) for key in vggt_camera_keys),
+        share_patch_embedding=bool(share_patch_embedding),
+        share_camera_register_tokens=bool(share_camera_register_tokens),
+        share_geometry_heads=bool(share_geometry_heads),
+        high_noise_use_language_condition=bool(high_noise_use_language_condition),
+        trainable=bool(train_vggt),
+        text_dim=int(action_dit_config["text_dim"]),
+        skip_vggt_load_from_pretrain=bool(skip_vggt_load_from_pretrain),
+    )
+    model = E05MoG(
+        action_expert=action,
+        mot=mot,
+        vggt_backbone=backbone,
+        text_dim=int(action_dit_config["text_dim"]),
+        layer_pairs=pairs,
+        time_route_boundary=float(time_route_boundary),
+        share_bridge=bool(share_bridge),
+        checkpoint_sharing_policy=str(checkpoint_sharing_policy),
+        high_noise_reconstruction_target=str(high_noise_reconstruction_target),
+        low_noise_reconstruction_target=str(low_noise_reconstruction_target),
+        checkpoint_target_policy=str(checkpoint_target_policy),
+        checkpoint_language_policy=str(checkpoint_language_policy),
+        balance_route_action_weights=balance_route_action_weights,
+        proprio_dim=None if proprio_dim is None else int(proprio_dim),
+        device=device,
+        torch_dtype=model_dtype,
+        train_vggt=bool(train_vggt),
+        vggt_fp32_storage_bf16_compute=bool(vggt_fp32_storage_bf16_compute),
+        action_train_shift=float(action_scheduler["train_shift"]),
+        action_infer_shift=float(action_scheduler["infer_shift"]),
+        action_num_train_timesteps=int(action_scheduler["num_train_timesteps"]),
+        reconstruction_loss_config=reconstruction_loss_config,
+        lambda_vggt_recon=float(lambda_vggt_recon),
+    )
+    if pretrained_checkpoint_path:
+        model.load_checkpoint(pretrained_checkpoint_path)
+    return model
 
 
 def build_datasets(data_cfg: DictConfig):
@@ -219,7 +363,12 @@ def _resolve_train_device() -> str:
     return f"cuda:{local_rank}"
 
 
-_VGGT_FP32_BF16_FACTORY_TARGETS = {"e05.create_e05", "e05.runtime.create_e05"}
+_VGGT_FP32_BF16_FACTORY_TARGETS = {
+    "e05.create_e05",
+    "e05.runtime.create_e05",
+    "e05.create_e05_mog",
+    "e05.runtime.create_e05_mog",
+}
 
 
 def _instantiate_training_model(model_cfg, *, model_dtype, device, mixed_precision,
@@ -259,7 +408,7 @@ def run_training(cfg: DictConfig):
     model_device = _resolve_train_device()
     model_target = str(cfg.model.get("_target_", ""))
     if (
-        model_target.endswith("create_e05")
+        model_target.endswith(("create_e05", "create_e05_mog"))
         and not cfg.model.get("aggregator_checkpoint_path")
         and not cfg.model.get("skip_vggt_load_from_pretrain", False)
         and not cfg.model.get("pretrained_checkpoint_path")

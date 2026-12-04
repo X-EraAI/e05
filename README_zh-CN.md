@@ -1,8 +1,8 @@
 # E0.5
 
-**From Reconstructive to Future-Predictive 3D Foundations for Robotic World-Action Modeling**
+**Scalable World-Action Modeling on 3D Foundation Models through Future Geometry Prediction and Backbone Mixtures**
 
-**从几何重建到未来预测：面向机器人世界—动作建模的三维基础模型**
+**基于未来几何预测与骨干混合的可扩展三维基础世界—动作模型**
 
 **X-Era AI Lab**
 
@@ -10,28 +10,29 @@
 
 [English](README.md) | 简体中文
 
-本仓库是 **E0.5** 的官方实现。E0.5 以三维基础模型为核心，在统一的几何表示上进行机器人世界建模与动作预测。模型以视觉观测、语言指令和机器人状态为条件，联合预测机器人动作与未来三维几何，将对当前场景的几何重建扩展为对交互过程中世界变化的预测。
+本仓库是 **E0.5** 的官方实现。E0.5 以三维基础模型为核心，在统一的几何表示上进行机器人世界建模与动作预测，联合预测机器人动作与未来三维几何，并通过 **Mixture-of-Geometry（MoG）**——按动作去噪噪声水平进行确定性硬路由的双三维基础骨干混合架构（`K=2`），在共享单一 ActionDiT 解码器的前提下扩展几何表示容量。
 
-本仓库提供 E0.5 模型实现、训练与推理流程，以及 RoboTwin 评测工具。公开资源包括 RoboTwin 策略权重、处理好的训练数据，以及用于真机任务适配的具身预训练 VGGT 骨干权重。Python 包和配置入口沿用 `e05` 命名；资源需求与使用方法详见下文。
+本仓库同时提供 **E0.5 MoG（`K=2`）**（核心模型实现、真机纯深度监督训练模板与独立推理流程）以及 **E0.5（`K=1`）**（v1 训练、推理与 RoboTwin 评测流程）。已公开的 v1 资源包括 RoboTwin `K=1` 策略权重、处理后的 RoboTwin 训练数据以及具身预训练 VGGT 骨干权重。Python 包与配置入口统一位于 `e05`。
 
 ## 模型概览
 
-| 组成 | 规格 |
-|---|---|
-| 视觉观测 | 三路相机，顺序为 `cam_high`、`cam_left_wrist`、`cam_right_wrist` |
-| 语言输入 | 自然语言任务指令 |
-| 机器人状态 | 14 维关节与夹爪状态 |
-| 动作输出 | 32 × 14 的关节动作序列，恢复至数据集原始单位 |
-| 辅助目标 | 相对当前帧偏移 32 帧的未来几何 |
-| 训练初始化 | RoboTwin 使用公开 VGGT-Omega；真机使用 e05 具身预训练 VGGT。ActionDiT 和 bridge 随机初始化。 |
+| 组成 | E0.5 MoG（`K=2`，真机 / 通用） | E0.5（`K=1`，RoboTwin v1 发布） |
+|---|---|---|
+| 公开接口 / Hydra 目标 | `E05MoG`, `create_e05_mog`（`e05.create_e05_mog`） | `E05`, `create_e05`（`e05.create_e05`） |
+| 路由机制 | 按 $\sigma = 5/6$（$s=5$）确定性硬路由，阶段内复用几何 K/V Cache | 单骨干（`K=1`） |
+| 视觉观测 | 可配置多路 RGB 相机（如头部 + 双腕，`224×288`） | 三路相机：`cam_high`、`cam_left_wrist`、`cam_right_wrist` |
+| 语言输入 | 冻结 T5 文本特征 | 冻结 T5 文本特征 |
+| 机器人状态与动作 | 可配置（如 Piper 14 维 / Zerith H1 23 维 → 32 步动作块） | 14 维状态 → `32 × 14` 动作序列 |
+| 辅助几何目标 | 真机使用当前 + 未来深度（DA3，偏移 32 帧） | 偏移 32 帧的未来三维几何 |
+| 训练初始化 | 公开 VGGT-Omega（`K=2` 独立专家；无需具身数据预训练） | RoboTwin：公开 VGGT-Omega；真机（v1）：具身预训练 VGGT |
 
-几何真值用于训练时的重建损失，不是推理输入。公开 Python 接口为：
+几何真值仅用于训练时的重建损失，不是推理输入。公开 Python 接口为：
 
 ```python
-from e05 import E05, create_e05
+from e05 import E05, E05MoG, create_e05, create_e05_mog
 ```
 
-Hydra 配置使用 `e05.create_e05`，RoboTwin 使用 `task=e05` 和 `e05_policy`。实现与共享组件统一位于 `src/e05/`，加载器兼容原始发布权重。详见[命名说明](docs/NAMING.md)和[模型卡](docs/MODEL_CARD.md)。
+Hydra 配置使用 `e05.create_e05_mog`（`K=2`）与 `e05.create_e05`（`K=1`）；RoboTwin v1 评测使用 `task=e05` 和 `e05_policy`。实现与共享组件统一位于 `src/e05/`，加载器同时兼容新版 `e05`/`e05_mog` 格式与原始发布权重。详见[命名说明](docs/NAMING.md)和[模型卡](docs/MODEL_CARD.md)。
 
 ## 安装
 
@@ -146,39 +147,51 @@ bash scripts/smoke_train.sh batch_size=8 gradient_accumulation_steps=2
 
 原始 RoboTwin 训练使用 32 张 GPU，有效 batch size 为 256。在 8 张 GPU 上执行 `bash scripts/train.sh gradient_accumulation_steps=4` 可获得相同的有效 batch 数量，但不代表精确复现原分布式训练。配置及输出说明见[训练与评测文档](docs/TRAIN_EVAL.md)。
 
-### 真机适配
+### 真机训练
 
-真机训练使用我们的**具身预训练 VGGT** 权重初始化 VGGT 分支，与 RoboTwin 使用公开 VGGT-Omega 初始化的方式区分。该权重从 step 260,000 的完整 e05 模型中提取，保留已学习的语言投影和几何预测 heads；ActionDiT 与 bridge 独立初始化。
+本仓库支持两套真机纯深度监督训练流程：
+
+1. **E0.5 MoG（`K=2`，最新论文主结果，推荐）**：两路几何专家均直接从公开 **VGGT-Omega** 初始化（无需具身数据预训练），不启用视觉数据增强，采用 DA3 当前 + 未来双深度监督（`high=current`, `low=future`），8 卡有效 batch 128 多任务训练 5 个 epoch。论文中该方案在 Zerith H1 上达到 **100.0% EASY / 73.3% HARD**，在 AgileX Piper 上达到 **86.7% EASY / 66.7% HARD**。
+   - 复制 [`configs/task/real_robot_mog_template.yaml`](configs/task/real_robot_mog_template.yaml) 为 `configs/task/<your_robot_mog>.yaml` 并填写 `robot` 字段，使用 `scripts/build_reconstruction_cache.py` 构建 DA3 深度缓存、使用 `scripts/precompute_text_embeds.py` 预计算 T5 文本缓存后启动：
+
+```bash
+bash scripts/train_mog_real_robot.sh +task=<your_robot_mog>
+```
+
+2. **E0.5（`K=1`，v1 具身预训练 VGGT 方案）**：使用从 step 260,000 完整 e05 模型提取的**具身预训练 VGGT** 初始化单路 VGGT（保留语言投影与几何预测头），配合未来深度监督：
 
 ```bash
 export E05_EMBODIED_VGGT_CHECKPOINT=/path/to/e05_embodied_vggt_step_260000.pt
+bash scripts/train.sh +task=<your_robot> +model_init=embodied_vggt
 ```
 
-在真机任务的训练命令中追加 Hydra 参数 `+model_init=embodied_vggt`。[初始化配置](configs/model_init/embodied_vggt.yaml)通过 `model.vggt_backbone_pretrained_checkpoint_path` 加载该权重，并关闭公开 VGGT 和完整模型初始化。请勿将 VGGT-only 权重传给 `resume` 或 `model.pretrained_checkpoint_path`。
+`K=1` 方案从 [`configs/task/real_robot_template.yaml`](configs/task/real_robot_template.yaml) 起步。[初始化配置](configs/model_init/embodied_vggt.yaml)通过 `model.vggt_backbone_pretrained_checkpoint_path` 加载该权重并关闭公开 VGGT 初始化，请勿将其传给 `resume` 或 `model.pretrained_checkpoint_path`。
 
-该配置仅切换模型初始化。真机任务仍需配置对应的数据、归一化统计、相机顺序、action/state 维度和重建目标。默认训练任务及上述 smoke 结果仍为 RoboTwin；仅应用初始化配置，不代表已定义或验证完整的真机训练流程。可从[真机任务模板](configs/task/real_robot_template.yaml)开始，并用 `scripts/build_reconstruction_cache.py` 生成重建缓存，步骤见[真机流程](docs/REAL_ROBOT.md#workflow-for-your-robot)。
-
-真机的几何监督**只使用深度**：偏移 32 帧的未来深度目标是 Depth Anything 3 估计的米制伪标签，配合相机原厂内参；不使用深度传感器，也没有相机外参。训练时需在 `model.reconstruction_loss_config` 下把 `official.camera.weight` 和 `official.point.weight` 设为 `0.0`，以关闭相机与点图损失。official 后端会忽略旧的 `lambda_camera`/`lambda_point` 键；发布的默认配置中这两项权重均为 5.0。深度监督按样本做了场景归一化（`normalize_gt: global`），因此预测深度是场景归一化单位，而不是米制。数据布局、深度归一化、重建缓存格式，以及 AgileX Piper 与 Zerith H1 的后训练超参数见[真机配方](docs/REAL_ROBOT.md)。
+两套真机方案的几何监督均**只使用深度**（Depth Anything 3 配合原厂内参估计的米制伪标签，关闭 `official.camera.weight` 和 `official.point.weight`）。深度按样本做了场景归一化（`normalize_gt: global`），预测深度为场景归一化单位而非米制。数据布局、深度归一化、缓存格式以及 AgileX Piper / Zerith H1 超参数见[真机配方](docs/REAL_ROBOT.md)。
 
 ## 独立推理
 
-准备包含以下字段的 NPZ 观测文件：
-
-| 字段 | 类型与形状 |
-|---|---|
-| `cam_high`、`cam_left_wrist`、`cam_right_wrist` | `uint8[H, W, 3]`，RGB 图像 |
-| `state` | `float32[14]`，当前关节与夹爪状态 |
-| `instruction` | Unicode 字符串标量 |
+`scripts/infer.py` 同时支持 **`E05MoG`（`K=2`）** 与 **`E05`（`K=1`）** 权重。准备包含各相机 RGB 图像（`uint8[H, W, 3]`）、`state`（`float32[D_s]`）和 `instruction`（Unicode 字符串标量）的 NPZ 观测文件：
 
 ```bash
+# 真机 E0.5 MoG (K=2) 权重（传入对应训练运行的 config.yaml 或填好的任务模板）
 python scripts/infer.py \
+  --config /path/to/run/config.yaml \
+  --checkpoint /path/to/mog_checkpoint.pt \
   --input /path/to/observation.npz \
+  --output runs/prediction_mog.npz \
+  --reconstruction
+
+# 已发布的 RoboTwin E0.5 (K=1) 109k 权重
+python scripts/infer.py \
+  --config configs/release.yaml \
   --checkpoint /path/to/step_109000.pt \
+  --input /path/to/observation.npz \
   --output runs/prediction.npz \
   --reconstruction
 ```
 
-将 `dataset_stats.json` 放在 checkpoint 同级目录。输出包含形状为 `[32, 14]`、使用数据集原始单位的 `action`，以及用于检查的 `normalized_action`。不需要几何输出时，可省略 `--reconstruction`。预测深度采用模型学习的场景归一化尺度，不是米制深度。真机策略推理时，将其任务配置文件或训练保存的 `config.yaml` 传给 `--config`，相机字段、state 与 action 维度即按该配置读取（见[真机推理](docs/REAL_ROBOT.md#6-inference)）。
+将 `dataset_stats.json` 放在 checkpoint 同级目录（或通过 `--stats` 指定）。对 `E05MoG` 可追加 `--text-cfg-scale 1.2` 开启仅作用于 ActionDiT 的语言引导；不需要几何输出时可省略 `--reconstruction`。预测深度采用场景归一化尺度，不是米制深度。
 
 如果参考数据已放在默认路径，可执行 `python scripts/make_example.py`，将一个观测提取至 `examples/observation.npz`。使用自己的观测进行推理时，不需要训练数据集或几何真值。
 
