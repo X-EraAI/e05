@@ -163,7 +163,12 @@ def _resolve_project_path(path_value: str) -> Path:
 
 def _is_action_only_model_config(model_cfg: DictConfig) -> bool:
     target = str(model_cfg.get("_target_", ""))
-    return target in {"e05.create_e05", "e05.runtime.create_e05"}
+    return target in {
+        "e05.create_e05",
+        "e05.runtime.create_e05",
+        "e05.create_e05_mog",
+        "e05.runtime.create_e05_mog",
+    }
 
 
 def _restore_training_model_and_data(
@@ -201,9 +206,10 @@ def _restore_training_model_and_data(
             restored.model.skip_vggt_load_from_pretrain = True
         if _is_action_only_model_config(restored.model):
             restored.model.skip_action_dit_load_from_pretrain = True
+            restored.model.skip_vggt_load_from_pretrain = True
             restored.model.action_dit_pretrained_path = None
         else:
-            raise ValueError("Only the E05 model is supported by this release.")
+            raise ValueError("Only E0.5 (e05 / e05_mog) models are supported by this release.")
     return restored
 
 
@@ -643,6 +649,8 @@ class WorldActionRobotWinPolicy:
             # ABI unchanged; existing models reject unknown keyword args.
             if getattr(self.model, "supports_language_context_mask", False):
                 infer_kwargs["language_context_mask"] = language_context_mask
+            if "text_cfg_scale" in inspect.signature(self.model.infer_action).parameters:
+                infer_kwargs["text_cfg_scale"] = self.text_cfg_scale
             if capture_reconstruction:
                 infer_kwargs["return_reconstruction"] = True
         else:

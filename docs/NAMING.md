@@ -1,24 +1,24 @@
-# E05 implementation and checkpoint compatibility
+# E0.5 implementation and checkpoint compatibility
 
-The public Python package and model are **e05**:
+The public Python package exposes both the **Mixture-of-Geometry (`K=2`)** model and the **single-backbone (`K=1`)** model under `e05`:
 
 ```python
-from e05 import E05, create_e05
+from e05 import E05, E05MoG, create_e05, create_e05_mog
 ```
 
-Implementation and shared components live under `src/e05/`. Hydra uses
-`_target_: e05.create_e05`; RoboTwin uses `task=e05` and `e05_policy`.
-Only the language-conditioned action and geometry reconstruction model is
-included. Gen3R adapters, MoE, multistage, loop, latent, depth-only and video-model
-variants and their factories are not distributed.
+| Model | Class / Factory | Hydra target | Checkpoint format | Scope |
+|---|---|---|---|---|
+| **E0.5 MoG (`K=2`)** | `E05MoG` / `create_e05_mog` | `e05.create_e05_mog` | `e05_mog` | Dual-backbone Mixture-of-Geometry architecture and real-robot training/inference |
+| **E0.5 (`K=1`, v1)** | `E05` / `create_e05` | `e05.create_e05` | `e05` | Single-backbone release (RoboTwin 109k, embodied-pretrained VGGT, real-robot adaptation) |
 
-The original 109k and embodied-backbone checkpoint files remain unchanged.
-`src/e05/checkpoint_compat.py` translates original serialized identifiers and
-saved configuration paths when reading these resources. It does not expose old
-Python package/class aliases or load other model formats. New weight checkpoints
-use the `e05` format and E05 metadata names.
+Implementation and shared components live under `src/e05/`. Experimental variants outside this release scope are not distributed.
 
-Action/geometry computation, the released tensor values and normalization remain
-unchanged. Historical reports retain their recorded results; obsolete Python class
-identifiers are omitted from public summaries, and original reports are archived
-locally. Upstream license and copyright attribution remain in the relevant notices.
+## Checkpoint and config compatibility
+
+Original checkpoint files remain unmodified to preserve file-level SHA-256 digests. `src/e05/checkpoint_compat.py` translates legacy serialized identifiers and saved configuration paths at load time:
+
+- Format `"action_vggt_lang_recon_fastwam"` → `"e05"` (`e05.create_e05`)
+- Format `"action_vggt_moe_recon_fastwam"` → `"e05_mog"` (`e05.create_e05_mog`)
+- Bridge metadata keys (`fastwam_width`, `fastwam_num_heads`, `vggt_to_fastwam`) → (`e05_width`, `e05_num_heads`, `vggt_to_e05`)
+
+New checkpoints saved by `E05` and `E05MoG` use the native `"e05"` / `"e05_mog"` formats and E05 metadata names. Upstream license and copyright attribution remain in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

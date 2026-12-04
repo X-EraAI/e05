@@ -1256,6 +1256,16 @@ class Wan22Trainer:
         }
         modules.update(language_projector=backbone.language_projector,
                        bridge=model.mot.vggt_bridge, action_expert=model.action_expert)
+        if getattr(model, "CHECKPOINT_FORMAT", None) == "e05_mog":
+            modules.update(
+                low_frame_blocks=backbone.low_noise_vggt.frame_blocks,
+                low_inter_frame_blocks=backbone.low_noise_vggt.inter_frame_blocks,
+            )
+            if not getattr(backbone, "share_geometry_heads", True):
+                modules.update(
+                    low_camera_head=backbone.low_camera_head,
+                    low_dense_head=backbone.low_dense_head,
+                )
         audit = {}
         for name, module in modules.items():
             if module is None:

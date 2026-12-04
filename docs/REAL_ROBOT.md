@@ -1,4 +1,4 @@
-# Real-robot post-training recipe
+# Real-robot training recipe
 
 This page records the configuration used for the AgileX Piper and Zerith H1
 experiments and the tools for applying it to your own robot. The real-robot
@@ -7,15 +7,38 @@ datasets and checkpoints are not released. The RoboTwin defaults in
 recipe. In particular, their camera and point-map losses must be disabled for
 real data, as explained below.
 
+## Two supported recipes
+
+1. **E0.5 MoG (`K=2`) from public VGGT-Omega (latest paper main result, recommended):**
+   Uses [`configs/task/real_robot_mog_template.yaml`](../configs/task/real_robot_mog_template.yaml)
+   with `bash scripts/train_mog_real_robot.sh +task=<your_robot_mog>`. Both
+   geometric experts initialize directly from public **VGGT-Omega** (no
+   embodied-data pretraining), apply no visual augmentation, supervise DA3
+   depth on **current + future** targets (`high_noise_reconstruction_target: current`,
+   `low_noise_reconstruction_target: future`), and train for 5 multitask epochs.
+   In the paper, this achieves **100.0% EASY / 73.3% HARD** on Zerith H1 and
+   **86.7% EASY / 66.7% HARD** on AgileX Piper across mouse placement, charger
+   packing, and trash disposal.
+2. **E0.5 (`K=1`) from embodied-pretrained VGGT (v1 recipe):**
+   Uses [`configs/task/real_robot_template.yaml`](../configs/task/real_robot_template.yaml)
+   with `+model_init=embodied_vggt` (`e05_embodied_vggt_step_260000.pt`) and
+   future-only DA3 depth supervision.
+
 The repository provides:
 
+- [`configs/e05_mog_real_robot.yaml`](../configs/e05_mog_real_robot.yaml) and
+  [`configs/task/real_robot_mog_template.yaml`](../configs/task/real_robot_mog_template.yaml),
+  the `K=2` MoG real-robot training base config and task template;
 - [`configs/task/real_robot_template.yaml`](../configs/task/real_robot_template.yaml),
-  a task configuration with this recipe and placeholders for everything that
-  depends on your robot (cameras, state/action size, data paths);
+  the `K=1` task configuration with placeholders for cameras, state/action
+  dimensions, and data paths;
 - [`scripts/build_reconstruction_cache.py`](../scripts/build_reconstruction_cache.py),
   which converts your per-episode depth maps into the reconstruction cache;
-- [`scripts/infer.py`](../scripts/infer.py), which runs a trained policy on one
-  observation using the cameras and dimensions of its training configuration.
+- [`scripts/precompute_text_embeds.py`](../scripts/precompute_text_embeds.py),
+  which precomputes cached T5 text embeddings for your task instructions;
+- [`scripts/infer.py`](../scripts/infer.py), which runs a trained `E05` or
+  `E05MoG` policy on one observation using the cameras and dimensions of its
+  training configuration.
 
 The [workflow](#workflow-for-your-robot) section below walks through them.
 

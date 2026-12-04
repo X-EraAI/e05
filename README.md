@@ -1,6 +1,6 @@
 # E0.5
 
-**From Reconstructive to Future-Predictive 3D Foundations for Robotic World-Action Modeling**
+**Scalable World-Action Modeling on 3D Foundation Models through Future Geometry Prediction and Backbone Mixtures**
 
 **X-Era AI Lab**
 
@@ -8,28 +8,29 @@
 
 English | [简体中文](README_zh-CN.md)
 
-Official implementation of **E0.5**, a world-action model that places 3D foundation models at the core of robotic perception and control. Conditioned on visual observations, language instructions, and robot states, E0.5 jointly predicts robot actions and future 3D geometry, extending geometric reconstruction to the prediction of how the world evolves through interaction.
+Official implementation of **E0.5**, a geometry-native world-action model that places 3D foundation models at the core of robotic perception and control. Conditioned on visual observations, language instructions, and robot states, E0.5 jointly predicts robot actions and future 3D geometry, and scales geometric capacity via **Mixture-of-Geometry (MoG)**—deterministic diffusion-time hard routing across dual 3D foundation backbones (`K=2`) sharing a single ActionDiT decoder.
 
-This repository provides the E0.5 implementation, training and inference workflows, and RoboTwin evaluation tools. Released resources include the RoboTwin policy checkpoint, processed training data, and an embodied-pretrained VGGT backbone for real-robot adaptation. The Python package and configuration entrypoints use the name `e05`; resource requirements and usage instructions are detailed below.
+This repository provides both **E0.5 MoG (`K=2`)** (model implementation, real-robot depth-only training template, and standalone inference) and **E0.5 (`K=1`)** (training, inference, and RoboTwin evaluation workflows). Released v1 resources include the RoboTwin `K=1` policy checkpoint, processed RoboTwin training data, and an embodied-pretrained VGGT backbone. The Python package and configuration entrypoints live under `e05`.
 
 ## Model overview
 
-| Component | Specification |
-|---|---|
-| Visual observations | Three cameras: `cam_high`, `cam_left_wrist`, `cam_right_wrist`, in that order |
-| Language input | Natural-language task instruction |
-| Robot state | 14 joint/gripper values |
-| Action output | 32 × 14 joint-action chunk, restored to dataset units |
-| Auxiliary target | Future geometry at an offset of 32 frames |
-| Training initialization | RoboTwin: public VGGT-Omega; real robot: e05 embodied-pretrained VGGT. ActionDiT and bridge are randomly initialized. |
+| Component | E0.5 MoG (`K=2`, real robot / generic) | E0.5 (`K=1`, RoboTwin v1 release) |
+|---|---|---|
+| Public API / Hydra target | `E05MoG`, `create_e05_mog` (`e05.create_e05_mog`) | `E05`, `create_e05` (`e05.create_e05`) |
+| Routing | Deterministic hard routing at $\sigma = 5/6$ ($s=5$), stage-level K/V cache | Single backbone (`K=1`) |
+| Visual observations | Configurable multi-camera RGB (e.g., head + two wrists, `224×288`) | Three cameras: `cam_high`, `cam_left_wrist`, `cam_right_wrist` |
+| Language input | Frozen T5 instruction embeddings | Frozen T5 instruction embeddings |
+| Robot state / action | Configurable (e.g., 14-D Piper / 23-D Zerith H1 → 32-step chunk) | 14-D state → `32 × 14` action chunk |
+| Auxiliary target | Current + future depth (DA3, offset 32) on real robots | Future 3D geometry (offset 32) |
+| Training initialization | Public VGGT-Omega (`K=2` unshared experts; no embodied pretraining needed) | RoboTwin: public VGGT-Omega; real robot (v1): embodied-pretrained VGGT |
 
 Geometry ground truth is required for the reconstruction loss during training, but is not an inference input. The public Python interface is:
 
 ```python
-from e05 import E05, create_e05
+from e05 import E05, E05MoG, create_e05, create_e05_mog
 ```
 
-Hydra configurations use `e05.create_e05`; RoboTwin uses `task=e05` and `e05_policy`. Implementation and shared modules live under `src/e05/`; the loader remains compatible with the original released checkpoints. See [model naming](docs/NAMING.md) and the [model card](docs/MODEL_CARD.md).
+Hydra configurations use `e05.create_e05_mog` (`K=2`) and `e05.create_e05` (`K=1`); RoboTwin v1 evaluation uses `task=e05` and `e05_policy`. Implementation and shared modules live under `src/e05/`; the loader remains compatible with both native `e05`/`e05_mog` checkpoints and legacy checkpoint identifiers. See [model naming](docs/NAMING.md) and the [model card](docs/MODEL_CARD.md).
 
 ## Installation
 
@@ -145,41 +146,53 @@ This completes four optimizer updates at effective batch size 128, saves a separ
 
 Original RoboTwin training used 32 GPUs with effective batch size 256. On eight GPUs, `bash scripts/train.sh gradient_accumulation_steps=4` matches that batch count, but does not establish exact reproduction of the distributed run. See [training and evaluation](docs/TRAIN_EVAL.md) for configuration and output details.
 
-### Real-robot adaptation
+### Real-robot training
 
-Real-robot training initializes the VGGT branch from our **embodied-pretrained VGGT** checkpoint, rather than the public VGGT-Omega initialization used for RoboTwin. The checkpoint is extracted from the complete e05 model at step 260,000 and preserves the learned language projection and geometry heads. ActionDiT and bridge weights are initialized independently.
+We support two real-robot depth-only training workflows:
+
+1. **E0.5 MoG (`K=2`, latest paper main result, recommended):** Initializes both geometric experts directly from public **VGGT-Omega** (no embodied-data pretraining required), uses no visual augmentation, and supervises DA3 depth on current + future targets (`high=current`, `low=future`) for 5 multitask epochs (effective batch 128 on 8 GPUs). In the paper, this achieves **100.0% EASY / 73.3% HARD** on Zerith H1 and **86.7% EASY / 66.7% HARD** on AgileX Piper.
+   - Copy [`configs/task/real_robot_mog_template.yaml`](configs/task/real_robot_mog_template.yaml) to `configs/task/<your_robot_mog>.yaml`, fill in the `robot` block, build DA3 depth caches with `scripts/build_reconstruction_cache.py` and T5 caches with `scripts/precompute_text_embeds.py`, and launch:
+
+```bash
+bash scripts/train_mog_real_robot.sh +task=<your_robot_mog>
+```
+
+2. **E0.5 (`K=1`, v1 embodied-pretrained VGGT recipe):** Initializes the single VGGT branch from our **embodied-pretrained VGGT** checkpoint (`step_260000`, preserving the learned language projection and geometry heads) with future-only DA3 depth supervision:
 
 ```bash
 export E05_EMBODIED_VGGT_CHECKPOINT=/path/to/e05_embodied_vggt_step_260000.pt
+bash scripts/train.sh +task=<your_robot> +model_init=embodied_vggt
 ```
 
-Add `+model_init=embodied_vggt` to the Hydra overrides of your real-robot training command. The [initialization preset](configs/model_init/embodied_vggt.yaml) loads `model.vggt_backbone_pretrained_checkpoint_path` and disables public VGGT and full-model initialization. Do not pass this VGGT-only resource as `resume` or `model.pretrained_checkpoint_path`.
+Start from [`configs/task/real_robot_template.yaml`](configs/task/real_robot_template.yaml) for the `K=1` recipe. The [initialization preset](configs/model_init/embodied_vggt.yaml) loads `model.vggt_backbone_pretrained_checkpoint_path` and disables public VGGT and full-model initialization; do not pass this VGGT-only resource as `resume` or `model.pretrained_checkpoint_path`.
 
-This preset changes model initialization only. Supply a real-robot task configuration with the appropriate data, normalization, camera order, action/state dimensions, and reconstruction targets. The default training task and the smoke results above remain RoboTwin; applying the initialization preset does not itself define or validate a real-robot training pipeline. Start from the [real-robot task template](configs/task/real_robot_template.yaml) and build the reconstruction cache with `scripts/build_reconstruction_cache.py`, as described in the [real-robot workflow](docs/REAL_ROBOT.md#workflow-for-your-robot).
-
-Real-robot geometry supervision is **depth only**. Future depth targets (offset 32) are metric pseudo-labels estimated by Depth Anything 3 with factory intrinsics; no depth sensor or camera extrinsics are used. Disable the camera and point-map losses by setting `official.camera.weight` and `official.point.weight` to `0.0` under `model.reconstruction_loss_config`. The official backend ignores the legacy `lambda_camera`/`lambda_point` keys, and the release defaults keep both terms at weight 5.0. Depth supervision is normalized per sample (`normalize_gt: global`), so predicted depth is in scene-normalized units, not meters. The [real-robot recipe](docs/REAL_ROBOT.md) documents the data layout, depth normalization, reconstruction-cache format, and the post-training hyperparameters used for AgileX Piper and Zerith H1.
+In both recipes, real-robot geometry supervision is **depth only** (metric pseudo-labels estimated by Depth Anything 3 with factory intrinsics; `official.camera.weight` and `official.point.weight` set to `0.0`). Depth supervision is normalized per sample (`normalize_gt: global`), so predicted depth is in scene-normalized units, not meters. See the [real-robot recipe](docs/REAL_ROBOT.md) for data layout, depth normalization, cache format, and AgileX Piper / Zerith H1 hyperparameters.
 
 ## Standalone inference
 
-Prepare an NPZ observation with these fields:
-
-| Field | Type and shape |
-|---|---|
-| `cam_high`, `cam_left_wrist`, `cam_right_wrist` | `uint8[H, W, 3]`, RGB |
-| `state` | `float32[14]`, current joint/gripper state |
-| `instruction` | Scalar Unicode string |
+`scripts/infer.py` supports both **`E05MoG` (`K=2`)** and **`E05` (`K=1`)** checkpoints. Prepare an NPZ observation with your camera views (`uint8[H, W, 3]`, RGB), `state` (`float32[D_s]`), and `instruction` (scalar Unicode string):
 
 ```bash
+# Real-robot E0.5 MoG (K=2) checkpoint (pass saved config.yaml or filled task template)
 python scripts/infer.py \
+  --config /path/to/run/config.yaml \
+  --checkpoint /path/to/mog_checkpoint.pt \
   --input /path/to/observation.npz \
+  --output runs/prediction_mog.npz \
+  --reconstruction
+
+# Released RoboTwin E0.5 (K=1) 109k checkpoint
+python scripts/infer.py \
+  --config configs/release.yaml \
   --checkpoint /path/to/step_109000.pt \
+  --input /path/to/observation.npz \
   --output runs/prediction.npz \
   --reconstruction
 ```
 
-Place `dataset_stats.json` beside the checkpoint. Output `action` has shape `[32, 14]` in the original dataset units; `normalized_action` is provided for inspection. Omit `--reconstruction` when geometry outputs are not needed. Predicted depth uses the learned scene-normalized scale, not metres. For a real-robot policy, pass its task file or the run's saved `config.yaml` as `--config`; the camera fields, state size and action size then follow that configuration (see [real-robot inference](docs/REAL_ROBOT.md#6-inference)).
+Place `dataset_stats.json` beside the checkpoint (or pass `--stats`). For `E05MoG`, pass `--text-cfg-scale 1.2` to enable optional ActionDiT-only language guidance. Omit `--reconstruction` when geometry outputs are not needed. Predicted depth uses the learned scene-normalized scale, not metres.
 
-If the reference dataset is installed at the default path, `python scripts/make_example.py` extracts an observation into `examples/observation.npz`. Inference on your own observation does not require the training dataset or geometry ground truth.
+If the reference RoboTwin dataset is installed at the default path, `python scripts/make_example.py` extracts an observation into `examples/observation.npz`. Inference on your own observation does not require the training dataset or geometry ground truth.
 
 ## RoboTwin evaluation
 

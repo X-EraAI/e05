@@ -1,0 +1,91 @@
+# @package _global_
+#
+# Real-robot task template for E0.5 MoG (K=2) depth-only training.
+#
+# Copy this file to configs/task/<your_robot_mog>.yaml, fill every `???` in the
+# `robot` block (and adjust data.train.shape_meta.images if you do not have
+# three cameras), then train from public VGGT-Omega initialization:
+#
+#   bash scripts/train_mog_real_robot.sh +task=<your_robot_mog>
+#
+# This matches the paper's real-robot MoG (K=2) protocol (AgileX Piper and
+# Zerith H1): two independent geometric experts initialized from public
+# VGGT-Omega (no embodied-data pretraining), 5 multitask epochs, effective batch
+# 128 (8 GPUs x bs 8 x accum 2), no visual augmentation, and DA3 depth-only
+# supervision on current + future targets (high=current, low=future).
+
+robot:
+  dataset_dirs: ???
+  camera_keys: ???
+  num_cameras: ???
+  action_dim: ???
+  state_dim: ???
+  norm_stats: ???
+  text_embedding_cache_dir: ???
+  reconstruction_cache_roots: ???
+
+batch_size: 8
+gradient_accumulation_steps: 2
+num_epochs: 5
+optimizer_grouping: dtype
+
+data:
+  dataset_name: real_robot
+  train:
+    dataset_name: real_robot
+    dataset_dirs: ${robot.dataset_dirs}
+    shape_meta:
+      images:
+      - key: ${robot.camera_keys[0]}
+        raw_shape: [3, 480, 640]
+        shape: [3, 240, 320]
+      - key: ${robot.camera_keys[1]}
+        raw_shape: [3, 480, 640]
+        shape: [3, 240, 320]
+      - key: ${robot.camera_keys[2]}
+        raw_shape: [3, 480, 640]
+        shape: [3, 240, 320]
+      action:
+      - key: default
+        raw_shape: ${robot.action_dim}
+        shape: ${robot.action_dim}
+      state:
+      - key: default
+        raw_shape: ${robot.state_dim}
+        shape: ${robot.state_dim}
+    concat_multi_camera: horizontal
+    pretrained_norm_stats: ${robot.norm_stats}
+    text_embedding_cache_dir: ${robot.text_embedding_cache_dir}
+    val_set_proportion: 0.0
+    processor:
+      shape_meta: ${data.train.shape_meta}
+      num_output_cameras: ${robot.num_cameras}
+      action_output_dim: ${robot.action_dim}
+      proprio_output_dim: ${robot.state_dim}
+      vggt_camera_keys: ${robot.camera_keys}
+      vggt_image_size: 256
+      vggt_augmentation: null
+    reconstruction_targets: true
+    reconstruction_future_frame_index: 32
+    reconstruction_allow_missing: false
+    reconstruction_cache_root: null
+    reconstruction_cache_roots: ${robot.reconstruction_cache_roots}
+    reconstruction_is_synthetic: true
+
+model:
+  vggt_camera_keys: ${robot.camera_keys}
+  proprio_dim: ${robot.state_dim}
+  high_noise_reconstruction_target: current
+  low_noise_reconstruction_target: future
+  high_noise_use_language_condition: true
+  low_noise_use_language_condition: true
+  action_dit_config:
+    action_dim: ${robot.action_dim}
+  lambda_vggt_recon: 0.01
+  reconstruction_loss_config:
+    backend: official
+    official:
+      camera: {weight: 0.0}
+      point: {weight: 0.0}
+    lambda_camera: 0.0
+    lambda_point: 0.0
