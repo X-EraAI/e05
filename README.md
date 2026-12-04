@@ -12,6 +12,12 @@ Official implementation of **E0.5**, a geometry-native world-action model that p
 
 This repository provides both **E0.5 MoG (`K=2`)** (model implementation, real-robot depth-only training template, and standalone inference) and **E0.5 (`K=1`)** (training, inference, and RoboTwin evaluation workflows). Released v1 resources include the RoboTwin `K=1` policy checkpoint, processed RoboTwin training data, and an embodied-pretrained VGGT backbone. The Python package and configuration entrypoints live under `e05`.
 
+## Research team
+
+The [E0.5 paper](https://arxiv.org/abs/2610.36011) credits **X-Era AI Lab Team**, with the following authors in the published order:
+
+Jianhao Lai, Zhihao Zhan, Zhiquan Liao, Qichang Li, Shubin Chen, Zhiyuan Liu, Hongsen Lei, Jianman Lin, Xiaoxin Lin, Ke Gong, Baiyue Gu, Shiming Chen, Junlin He, Longqi Yang, Junrong Xiao, Haolin Luo, Xiaojuan Su, Jianfeng Li, Yu Luo, Xu Sun, Likui Zhang, [Jusheng Zhang](https://github.com/jushengzhang), Qinhan Lyu, Tianshui Chen, Liang Lin, Guangrun Wang.
+
 ## Model overview
 
 | Component | E0.5 MoG (`K=2`, real robot / generic) | E0.5 (`K=1`, RoboTwin v1 release) |
