@@ -216,6 +216,22 @@ bash scripts/evaluate.sh EVALUATION.eval_num_episodes=100 EVALUATION.phase=both
 
 日志、解析后的配置及结果保存在 `runs/`。本次代码验收未重新执行上述全量评测。
 
+## 引用
+
+如果本工作对你的研究有所帮助，欢迎引用我们的论文：
+
+```bibtex
+@misc{eraailabteam2026e05scalableworldactionmodeling,
+      title={E0.5: Scalable World-Action Modeling on 3D Foundation Models through Future Geometry Prediction and Backbone Mixtures}, 
+      author={Era AI Lab Team and Jianhao Lai and Zhihao Zhan and Zhiquan Liao and Qichang Li and Shubin Chen and Zhiyuan Liu and Hongsen Lei and Jianman Lin and Zhihua Xu and Xiaoxin Lin and Ke Gong and Baiyue Gu and Shiming Chen and Junlin He and Longqi Yang and Junrong Xiao and Haolin Luo and Xiaojuan Su and Jianfeng Li and Yu Luo and Xu Sun and Likui Zhang and Jusheng Zhang and Qinhan Lyu and Tianshui Chen and Liang Lin and Guangrun Wang},
+      year={2026},
+      eprint={2610.36011},
+      archivePrefix={arXiv},
+      primaryClass={cs.RO},
+      url={https://arxiv.org/abs/2610.36011}, 
+}
+```
+
 ## 许可与致谢
 
 仓库代码遵循 [LICENSE](LICENSE)，第三方材料保留各自适用条款。本项目基于 VGGT-Omega、FastWAM、RoboTwin、cuRobo 和 Wan/T5 组件构建。VGGT-Omega 包含非商业研究条款；本仓库的代码许可证不改变模型权重、处理后数据和仿真资产的许可。请参阅[第三方声明](THIRD_PARTY_NOTICES.md)及各材料附带的许可证。

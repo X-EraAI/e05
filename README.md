@@ -215,6 +215,22 @@ bash scripts/evaluate.sh EVALUATION.eval_num_episodes=100 EVALUATION.phase=both
 
 Logs, resolved configurations, and results are saved under `runs/`. The full evaluation command was not rerun as part of the code validation.
 
+## Citation
+
+If you find E0.5 useful in your research, please consider citing our paper:
+
+```bibtex
+@misc{eraailabteam2026e05scalableworldactionmodeling,
+      title={E0.5: Scalable World-Action Modeling on 3D Foundation Models through Future Geometry Prediction and Backbone Mixtures}, 
+      author={Era AI Lab Team and Jianhao Lai and Zhihao Zhan and Zhiquan Liao and Qichang Li and Shubin Chen and Zhiyuan Liu and Hongsen Lei and Jianman Lin and Zhihua Xu and Xiaoxin Lin and Ke Gong and Baiyue Gu and Shiming Chen and Junlin He and Longqi Yang and Junrong Xiao and Haolin Luo and Xiaojuan Su and Jianfeng Li and Yu Luo and Xu Sun and Likui Zhang and Jusheng Zhang and Qinhan Lyu and Tianshui Chen and Liang Lin and Guangrun Wang},
+      year={2026},
+      eprint={2610.36011},
+      archivePrefix={arXiv},
+      primaryClass={cs.RO},
+      url={https://arxiv.org/abs/2610.36011}, 
+}
+```
+
 ## License and acknowledgments
 
 Repository code is covered by [LICENSE](LICENSE), with third-party materials retaining their respective terms. This project builds on VGGT-Omega, FastWAM, RoboTwin, cuRobo, and Wan/T5 components. VGGT-Omega includes noncommercial research terms; the repository's code license does not relicense model weights, processed data, or simulator assets. Consult [third-party notices](THIRD_PARTY_NOTICES.md) and the licenses retained alongside those materials.
