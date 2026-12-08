@@ -14,6 +14,12 @@
 
 本仓库同时提供 **E0.5 MoG（`K=2`）**（核心模型实现、真机纯深度监督训练模板与独立推理流程）以及 **E0.5（`K=1`）**（v1 训练、推理与 RoboTwin 评测流程）。已公开的 v1 资源包括 RoboTwin `K=1` 策略权重、处理后的 RoboTwin 训练数据以及具身预训练 VGGT 骨干权重。Python 包与配置入口统一位于 `e05`。
 
+## 研究团队
+
+[E0.5 论文](https://arxiv.org/abs/2610.36011)署名为 **X-Era AI Lab Team**，以下作者名单与公开论文的顺序一致：
+
+Jianhao Lai, Zhihao Zhan, Zhiquan Liao, Qichang Li, Shubin Chen, Zhiyuan Liu, Hongsen Lei, Jianman Lin, Xiaoxin Lin, Ke Gong, Baiyue Gu, Shiming Chen, Junlin He, Longqi Yang, Junrong Xiao, Haolin Luo, Xiaojuan Su, Jianfeng Li, Yu Luo, Xu Sun, Likui Zhang, [Jusheng Zhang](https://github.com/jushengzhang), Qinhan Lyu, Tianshui Chen, Liang Lin, Guangrun Wang.
+
 ## 模型概览
 
 | 组成 | E0.5 MoG（`K=2`，真机 / 通用） | E0.5（`K=1`，RoboTwin v1 发布） |
