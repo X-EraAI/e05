@@ -12,7 +12,7 @@
 # Zerith H1): two independent geometric experts initialized from public
 # VGGT-Omega (no embodied-data pretraining), 5 multitask epochs, effective batch
 # 128 (8 GPUs x bs 8 x accum 2), no visual augmentation, and DA3 depth-only
-# supervision on current + future targets (high=current, low=future).
+# supervision on future targets for both branches (high=future, low=future).
 
 robot:
   dataset_dirs: ???
@@ -75,7 +75,7 @@ data:
 model:
   vggt_camera_keys: ${robot.camera_keys}
   proprio_dim: ${robot.state_dim}
-  high_noise_reconstruction_target: current
+  high_noise_reconstruction_target: future
   low_noise_reconstruction_target: future
   high_noise_use_language_condition: true
   low_noise_use_language_condition: true

@@ -91,7 +91,7 @@ def compute_official_loss(*, depth, depth_conf, pose_enc, gt_depth, gt_valid,
     """Run the official objective in FP32 even inside a BF16 training autocast.
 
     The final camera stage [B,V,9] becomes a one-element pose_enc_list. Views
-    belong to one routed time branch; current/future branches normalize their GT
+    belong to one routed expert; high/low experts normalize their selected GT
     independently. schedule_progress is successful optimizer updates / planned
     updates, shared across gradient accumulation microbatches and restored on resume.
     """

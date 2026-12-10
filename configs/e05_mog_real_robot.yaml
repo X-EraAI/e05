@@ -125,7 +125,7 @@ model:
   share_geometry_heads: false
   share_bridge: false
   checkpoint_sharing_policy: strict
-  high_noise_reconstruction_target: current
+  high_noise_reconstruction_target: future
   low_noise_reconstruction_target: future
   checkpoint_target_policy: strict
   time_route_boundary: 0.8333333333333334

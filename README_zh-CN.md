@@ -23,7 +23,7 @@
 | 视觉观测 | 可配置多路 RGB 相机（如头部 + 双腕，`224×288`） | 三路相机：`cam_high`、`cam_left_wrist`、`cam_right_wrist` |
 | 语言输入 | 冻结 T5 文本特征 | 冻结 T5 文本特征 |
 | 机器人状态与动作 | 可配置（如 Piper 14 维 / Zerith H1 23 维 → 32 步动作块） | 14 维状态 → `32 × 14` 动作序列 |
-| 辅助几何目标 | 真机使用当前 + 未来深度（DA3，偏移 32 帧） | 偏移 32 帧的未来三维几何 |
+| 辅助几何目标 | 真机两个分支均使用未来深度（DA3，偏移 32 帧） | 偏移 32 帧的未来三维几何 |
 | 训练初始化 | 公开 VGGT-Omega（`K=2` 独立专家；无需具身数据预训练） | RoboTwin：公开 VGGT-Omega；真机（v1）：具身预训练 VGGT |
 
 几何真值仅用于训练时的重建损失，不是推理输入。公开 Python 接口为：
@@ -151,7 +151,7 @@ bash scripts/smoke_train.sh batch_size=8 gradient_accumulation_steps=2
 
 本仓库支持两套真机纯深度监督训练流程：
 
-1. **E0.5 MoG（`K=2`，最新论文主结果，推荐）**：两路几何专家均直接从公开 **VGGT-Omega** 初始化（无需具身数据预训练），不启用视觉数据增强，采用 DA3 当前 + 未来双深度监督（`high=current`, `low=future`），8 卡有效 batch 128 多任务训练 5 个 epoch。论文中该方案在 Zerith H1 上达到 **100.0% EASY / 73.3% HARD**，在 AgileX Piper 上达到 **86.7% EASY / 66.7% HARD**。
+1. **E0.5 MoG（`K=2`，最新论文主结果，推荐）**：两路几何专家均直接从公开 **VGGT-Omega** 初始化（无需具身数据预训练），不启用视觉数据增强，两个分支均采用 DA3 未来深度监督（`high=future`, `low=future`），8 卡有效 batch 128 多任务训练 5 个 epoch。论文中该方案在 Zerith H1 上达到 **100.0% EASY / 73.3% HARD**，在 AgileX Piper 上达到 **86.7% EASY / 66.7% HARD**。
    - 复制 [`configs/task/real_robot_mog_template.yaml`](configs/task/real_robot_mog_template.yaml) 为 `configs/task/<your_robot_mog>.yaml` 并填写 `robot` 字段，使用 `scripts/build_reconstruction_cache.py` 构建 DA3 深度缓存、使用 `scripts/precompute_text_embeds.py` 预计算 T5 文本缓存后启动：
 
 ```bash

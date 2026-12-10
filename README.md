@@ -21,7 +21,7 @@ This repository provides both **E0.5 MoG (`K=2`)** (model implementation, real-r
 | Visual observations | Configurable multi-camera RGB (e.g., head + two wrists, `224×288`) | Three cameras: `cam_high`, `cam_left_wrist`, `cam_right_wrist` |
 | Language input | Frozen T5 instruction embeddings | Frozen T5 instruction embeddings |
 | Robot state / action | Configurable (e.g., 14-D Piper / 23-D Zerith H1 → 32-step chunk) | 14-D state → `32 × 14` action chunk |
-| Auxiliary target | Current + future depth (DA3, offset 32) on real robots | Future 3D geometry (offset 32) |
+| Auxiliary target | Future depth for both branches (DA3, offset 32) on real robots | Future 3D geometry (offset 32) |
 | Training initialization | Public VGGT-Omega (`K=2` unshared experts; no embodied pretraining needed) | RoboTwin: public VGGT-Omega; real robot (v1): embodied-pretrained VGGT |
 
 Geometry ground truth is required for the reconstruction loss during training, but is not an inference input. The public Python interface is:
@@ -150,7 +150,7 @@ Original RoboTwin training used 32 GPUs with effective batch size 256. On eight 
 
 We support two real-robot depth-only training workflows:
 
-1. **E0.5 MoG (`K=2`, latest paper main result, recommended):** Initializes both geometric experts directly from public **VGGT-Omega** (no embodied-data pretraining required), uses no visual augmentation, and supervises DA3 depth on current + future targets (`high=current`, `low=future`) for 5 multitask epochs (effective batch 128 on 8 GPUs). In the paper, this achieves **100.0% EASY / 73.3% HARD** on Zerith H1 and **86.7% EASY / 66.7% HARD** on AgileX Piper.
+1. **E0.5 MoG (`K=2`, latest paper main result, recommended):** Initializes both geometric experts directly from public **VGGT-Omega** (no embodied-data pretraining required), uses no visual augmentation, and supervises both branches with future DA3 depth targets (`high=future`, `low=future`) for 5 multitask epochs (effective batch 128 on 8 GPUs). In the paper, this achieves **100.0% EASY / 73.3% HARD** on Zerith H1 and **86.7% EASY / 66.7% HARD** on AgileX Piper.
    - Copy [`configs/task/real_robot_mog_template.yaml`](configs/task/real_robot_mog_template.yaml) to `configs/task/<your_robot_mog>.yaml`, fill in the `robot` block, build DA3 depth caches with `scripts/build_reconstruction_cache.py` and T5 caches with `scripts/precompute_text_embeds.py`, and launch:
 
 ```bash

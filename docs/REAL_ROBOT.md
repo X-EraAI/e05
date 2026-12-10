@@ -14,7 +14,7 @@ real data, as explained below.
    with `bash scripts/train_mog_real_robot.sh +task=<your_robot_mog>`. Both
    geometric experts initialize directly from public **VGGT-Omega** (no
    embodied-data pretraining), apply no visual augmentation, supervise DA3
-   depth on **current + future** targets (`high_noise_reconstruction_target: current`,
+   depth on **future targets for both branches** (`high_noise_reconstruction_target: future`,
    `low_noise_reconstruction_target: future`), and train for 5 multitask epochs.
    In the paper, this achieves **100.0% EASY / 73.3% HARD** on Zerith H1 and
    **86.7% EASY / 66.7% HARD** on AgileX Piper across mouse placement, charger
@@ -57,7 +57,9 @@ The [workflow](#workflow-for-your-robot) section below walks through them.
 
 Real-robot post-training keeps the future-geometry objective, with the target
 frame 32 steps ahead (the endpoint of the action chunk, the same as RoboTwin). The
-supervision is limited to depth:
+supervision is limited to depth. In MoG, both the high-noise and low-noise
+experts predict this same t+32 target from current RGB observations; the noise
+level selects the expert, not the target time:
 
 - **Depth source.** Depth sensors are not used. Each camera view is labeled with
   metric depth (meters) estimated by Depth Anything 3 (`DA3METRIC-LARGE`) on the
@@ -145,14 +147,16 @@ Both platforms used the same hyperparameters:
 | Precision | `mixed_precision: bf16` |
 | Regularization | `weight_decay: 0.01`, `max_grad_norm: 1.0` |
 | Seed | 42 |
-| Optimizer grouping | `optimizer_grouping: legacy` (the release default) |
+| Optimizer grouping | MoG (`K=2`): `dtype`; v1 (`K=1`): `legacy` |
 
 Initialization:
 
-- **Pretrained.** Load the embodied-pretrained VGGT with `+model_init=embodied_vggt`
+- **MoG (`K=2`).** Both experts initialize from public VGGT-Omega using the
+  MoG base config and task template. Do not add the K=1 `model_init` preset.
+- **v1 (`K=1`), embodied-pretrained.** Load the embodied-pretrained VGGT with `+model_init=embodied_vggt`
   (see [real-robot initialization](TRAIN_EVAL.md#real-robot-initialization)).
   ActionDiT and the bridge are randomly initialized.
-- **Without robot-data pretraining.** Use the public VGGT-Omega initialization,
+- **v1 (`K=1`), without robot-data pretraining.** Use the public VGGT-Omega initialization,
   i.e. omit `+model_init=embodied_vggt`.
 
 ## Workflow for your robot
@@ -172,7 +176,15 @@ different aspect ratios to a common size; our recipe used three 4:3 views.
 
 ### 1. Task configuration
 
-Copy the template and fill the `robot` block:
+For MoG (`K=2`), copy the template and fill the `robot` block. Keep `mog` in
+the task filename if passing the task file directly to `scripts/infer.py`,
+which uses that name to select the base configuration:
+
+```bash
+cp configs/task/real_robot_mog_template.yaml configs/task/my_robot_mog.yaml
+```
+
+For v1 (`K=1`):
 
 ```bash
 cp configs/task/real_robot_template.yaml configs/task/my_robot.yaml
@@ -194,15 +206,16 @@ The rest of the file references these values, so the camera order, action size
 and state size cannot drift apart between the data pipeline and the model. With
 a camera count other than three, also edit the list under
 `data.train.shape_meta.images` (one entry per camera). The `robot` block exists
-because Hydra merges the task file onto `release`: a `???` written directly on
-a release key would keep the RoboTwin value instead of raising an error. Every
+because Hydra merges the task file onto its base configuration
+(`e05_mog_real_robot` for K=2, `release` for K=1): a `???` written directly on
+an existing base key would keep that value instead of raising an error. Every
 `???` in `robot` that you leave unfilled fails with
 `Missing mandatory value: robot.<name>`.
 
 The template also sets the recipe: depth-only loss, `lambda_vggt_recon: 0.01`,
 `reconstruction_is_synthetic: true`, the t+32 target, no VGGT augmentation,
 batch 8 × accumulation 2 and 5 epochs. Keys it does not mention keep their
-`release` values.
+base configuration values.
 
 ### 2. Normalization statistics
 
@@ -221,13 +234,14 @@ Training reads one cached T5 embedding per instruction from
 - content: `{"context": [128, 4096] bfloat16, "mask": [128] bool}`, the output
   of the Wan2.2-TI2V-5B T5 encoder (tokenizer from Wan2.1-T2V-1.3B, 128 tokens)
 
-The repository has no standalone script for this step. The encoder code is in
-`WorldActionRobotWinPolicy._get_text_context`
-(`experiments/robotwin/e05_policy/deploy_policy.py`): it loads the encoder with
-`_resolve_configs` and `_load_registered_model`, tokenizes with
-`HuggingfaceTokenizer`, and with `write_text_embedding_cache=True` saves files
-in exactly this format. That class also loads a policy checkpoint, so before
-your first training run, reuse those lines in a short script of your own.
+Build the cache with `scripts/precompute_text_embeds.py`. For MoG (`K=2`):
+
+```bash
+source scripts/env.sh
+python scripts/precompute_text_embeds.py --config-name e05_mog_real_robot +task=my_robot_mog
+```
+
+For v1 (`K=1`), use `--config-name release +task=my_robot` instead.
 
 ### 4. Reconstruction cache
 
@@ -314,30 +328,49 @@ fingerprint) and maps loader rows to the dataset's `index` column. The older
 single-directory key, `data.train.reconstruction_cache_root`, does neither: it
 reads files by loader row, which matches the `index` column only for a single
 dataset with every episode selected. Frames whose t+32 target falls past the
-end of the episode use the last frame and are flagged as padding.
+end of the episode use the last frame and are flagged as padding. Both MoG
+branches exclude these padded future targets from the reconstruction loss.
+The loader also exposes current-frame targets for legacy objectives and joint
+augmentation; their presence does not make either MoG branch predict current geometry.
 
 ### 5. Train
+
+For MoG (`K=2`), with both branches predicting future depth:
+
+```bash
+bash scripts/train_mog_real_robot.sh +task=my_robot_mog
+```
+
+For v1 (`K=1`), with embodied-pretrained VGGT:
 
 ```bash
 export E05_EMBODIED_VGGT_CHECKPOINT=/path/to/e05_embodied_vggt_step_260000.pt
 bash scripts/train.sh +task=my_robot +model_init=embodied_vggt
 ```
 
-`scripts/train.sh` composes the flat `release` configuration, which has no task
-entry in its defaults list. Add the task with `+task=...`; a plain `task=...`
+`scripts/train_mog_real_robot.sh` composes `e05_mog_real_robot`, while
+`scripts/train.sh` composes `release`. Neither base has a task entry in its
+defaults list. Add the task with `+task=...`; a plain `task=...`
 fails with "Could not override 'task'". The template already sets the batch,
 accumulation and epoch settings. With fewer than 8 GPUs, raise
 `gradient_accumulation_steps` to keep the effective batch of 128.
+
+MoG weight checkpoints and training states record both reconstruction targets.
+The default `checkpoint_target_policy: strict` rejects weights trained with a
+different target. A full-state `resume` also requires unchanged targets; changing
+the YAML does not convert a checkpoint trained with `high=current` into a
+dual-future checkpoint. See [checkpoint compatibility](CHECKPOINTS.md#mog-target-compatibility).
 
 ### 6. Inference
 
 `scripts/infer.py` reads the camera keys, their order, the state size and the
 action size from the training configuration. Pass either your task file or the
-run's saved `config.yaml`:
+run's saved `config.yaml`. The saved configuration is preferred because it
+preserves the exact model and reconstruction targets used during training:
 
 ```bash
 python scripts/infer.py \
-  --config configs/task/my_robot.yaml \
+  --config runs/<run>/config.yaml \
   --checkpoint runs/<run>/checkpoints/weights/step_XXXXXX.pt \
   --stats runs/<run>/dataset_stats.json \
   --input observation.npz --output prediction.npz
@@ -353,6 +386,12 @@ instruction embeddings from `text_embedding_cache_dir` instead of loading the
 T5 encoder. One call predicts one chunk with seed 42 and 10 denoising steps;
 for closed-loop control, call `load_policy` and `predict` from your own
 control loop.
+
+With `--reconstruction`, the dual-future MoG recipe exports separate
+`high_future_*` and `low_future_*` NPZ fields (including depth, confidence,
+pose, route and target). Both target values are `future`. Training metrics
+retain the existing `loss_vggt_high_future_*` and `loss_vggt_future_*` names
+for the high and low routes respectively.
 
 We checked this path against our deployment code: for an AgileX Piper (14-D)
 and a Zerith H1 (23-D) policy, on a real dataset frame, it returns the same

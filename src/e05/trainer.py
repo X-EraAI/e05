@@ -1183,6 +1183,8 @@ class Wan22Trainer:
                 with open(metadata_path, encoding="utf-8") as stream:
                     metadata = json.load(stream)
             if hasattr(model, "high_noise_reconstruction_target"):
+                # Conservative legacy fallback: missing metadata must not silently
+                # authorize resuming with a future-supervised high-noise branch.
                 source_target = metadata.get("high_noise_reconstruction_target", "current")
                 if source_target != model.high_noise_reconstruction_target:
                     raise ValueError("Full-state resume requires the same high-noise reconstruction target.")

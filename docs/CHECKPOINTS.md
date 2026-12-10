@@ -9,7 +9,7 @@ intended use, local paths, sizes and SHA256. Public resources are hosted at [X-E
 | Resource | Use | Default path |
 |---|---|---|
 | RoboTwin e05, step 109,000 | Complete policy for RoboTwin inference/evaluation | `checkpoints/release/step_109000.pt` |
-| Embodied-pretrained VGGT, step 260,000 | Initialize VGGT for real-robot training | `checkpoints/embodied-vggt/e05_embodied_vggt_step_260000.pt` |
+| Embodied-pretrained VGGT, step 260,000 | Initialize VGGT for v1 (`K=1`) real-robot training | `checkpoints/embodied-vggt/e05_embodied_vggt_step_260000.pt` |
 
 ### Download published resources
 
@@ -17,7 +17,7 @@ intended use, local paths, sizes and SHA256. Public resources are hosted at [X-E
 - [Embodied-pretrained VGGT](https://huggingface.co/X-EraAI/e05-embodied-vggt)
 - [Processed RoboTwin dataset](https://huggingface.co/datasets/X-EraAI/e05-robotwin-data)
 
-Run only the downloads needed for your workflow. RoboTwin training uses public VGGT initialization; the 109k policy is for inference/evaluation, and the embodied VGGT is for real-robot training. The processed dataset is approximately 378 GiB; downloading and installing it retains two copies plus extraction overhead. The commands below pin the published Hub revisions.
+Run only the downloads needed for your workflow. RoboTwin and MoG (`K=2`) training use public VGGT initialization; the 109k policy is for RoboTwin inference/evaluation, and the embodied VGGT is for v1 (`K=1`) real-robot training. The processed dataset is approximately 378 GiB; downloading and installing it retains two copies plus extraction overhead. The commands below pin the published Hub revisions.
 
 ```bash
 source scripts/env.sh
@@ -37,7 +37,12 @@ and `configs/task/e05.yaml`. ActionDiT and bridge are randomly initialized. The
 109k policy is used for inference/evaluation, not the initialization of this
 training recipe.
 
-**Real robot:** initialize the complete language-conditioned VGGT branch from the
+**Real robot, MoG (`K=2`):** initialize both geometric experts directly from
+public VGGT-Omega using `configs/e05_mog_real_robot.yaml` and the MoG task
+template. Both experts predict future geometry. The K=1 embodied-VGGT preset
+below is not part of this recipe; see [real-robot training](REAL_ROBOT.md).
+
+**Real robot, v1 (`K=1`):** initialize the complete language-conditioned VGGT branch from the
 embodied-pretrained resource below. ActionDiT and bridge are initialized
 independently, allowing the task's action/state dimensions to be configured for
 the target embodiment.
@@ -57,6 +62,25 @@ The extracted resource contains `vggt_backbone`, not a complete e05 policy.
 Do not use it with `resume`, `model.pretrained_checkpoint_path`, or the standalone
 inference `--checkpoint` argument. It is also not an aggregator-only checkpoint;
 loading only the aggregator would omit the learned language projection and heads.
+
+## MoG target compatibility
+
+MoG checkpoints record `high_noise_reconstruction_target` and
+`low_noise_reconstruction_target`. The dual-future recipe sets both to `future`.
+Keep the matching training configuration when running inference: changing a
+configuration does not change the objective used to train existing weights.
+
+`checkpoint_target_policy: strict` rejects a target mismatch when loading
+weights. To intentionally initialize a new dual-future run from weights whose
+high route predicted current geometry, use `model.pretrained_checkpoint_path`
+with `model.checkpoint_target_policy=allow_high_target_change`. This permits
+weights-only initialization; it does not convert their learned predictions
+without further training. Other checkpoint compatibility checks still apply.
+
+Full-state `resume` requires identical targets regardless of that policy.
+For legacy training states lacking the high-target field, the loader retains
+its conservative `current` fallback and rejects a dual-future resume. New
+training states explicitly save both targets.
 
 ## Embodied-pretrained VGGT
 

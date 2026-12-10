@@ -43,6 +43,8 @@ Public model ID: `e05`; Python API: `e05.E05` / `e05.create_e05`. The original
 checkpoint files and source run IDs remain unchanged for compatibility
 and provenance; new weight checkpoints use the `e05` format. See the code repository documentation `docs/NAMING.md`.
 
-Real-robot training uses a separate embodied-pretrained VGGT resource extracted
+The v1 (`K=1`) real-robot recipe uses a separate embodied-pretrained VGGT resource extracted
 from the complete step-260000 e05 model. See [checkpoint resources](CHECKPOINTS.md).
 That resource is a VGGT branch initializer, not the RoboTwin policy documented here.
+The MoG (`K=2`) real-robot recipe instead initializes both experts from public
+VGGT-Omega and supervises both with future depth; see [real-robot training](REAL_ROBOT.md).

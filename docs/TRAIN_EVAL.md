@@ -80,7 +80,12 @@ The audit checks 8 microbatches and 4 optimizer updates per rank. It retains the
 
 ## Real-robot initialization
 
-Real-robot training uses the e05 embodied-pretrained VGGT resource extracted
+MoG (`K=2`) real-robot training initializes both experts directly from public
+VGGT-Omega and supervises both with future depth. Use
+`bash scripts/train_mog_real_robot.sh +task=<your_robot_mog>` with the MoG task
+template; see the [real-robot recipe](REAL_ROBOT.md).
+
+The v1 (`K=1`) real-robot recipe uses the e05 embodied-pretrained VGGT resource extracted
 from `beta_joint_7n_2ep_cosine_reader_w12_v1`, step 260,000. RoboTwin retains
 public VGGT-Omega initialization.
 
